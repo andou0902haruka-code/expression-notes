@@ -34861,6 +34861,24 @@ var AudioWarm = (function (G) {
   return api;
 })(typeof window !== 'undefined' ? window : null);
 /* AW:JS:END */
+/* 同じ名前のまま作り直した音声（2026-12-01）。端末に取ってある先読みの写し（audio-warm）は作り直す前の音声かもしれないので、
+   その写しだけを1回捨てて、次に出たとき新しい音声を取り直させる。作り直したら「日付: [音声]」をここに足す。
+   （AW_CACHE の版を上げると3サイトの写しを全部取り直すので、数本のときはこちらを使う） */
+const REMADE_AUDIO = { '2026-12-01': ['audio/1784990448040.mp3'] };
+(function dropRemadeCopies() {
+  if (typeof caches === 'undefined' || typeof caches.keys !== 'function') return;
+  const KEY = 'phraseNote_remadeAudio';
+  let done = [];
+  try { done = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) {}
+  const days = Object.keys(REMADE_AUDIO).filter(d => !done.includes(d));
+  if (!days.length) return;
+  const urls = days.flatMap(d => REMADE_AUDIO[d]).map(u => new URL(u, location.href).href);
+  caches.keys()
+    .then(names => Promise.all(names.filter(n => n.startsWith('aw-audio-')).map(n =>
+      caches.open(n).then(c => Promise.all(urls.map(u => c.delete(u)))))))
+    .then(() => localStorage.setItem(KEY, JSON.stringify(done.concat(days))))
+    .catch(() => {});
+})();
 function resetPlayBtn(btn) { btn.textContent = '🔊'; btn.classList.remove('playing'); }
 /* 1件再生の <audio> は1つだけ作って使い回す（2026-10-31）。
    iPhoneは毎回 new Audio() すると、答えを見る→自動読み上げのような「押したボタンとは別の再生」を止めることがある
