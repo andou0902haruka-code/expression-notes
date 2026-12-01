@@ -35,6 +35,8 @@
     --biz-bg: #e3effa;
     --santa: #b91c1c;
     --santa-bg: #fde8e8;
+    --det: #0f766e;
+    --det-bg: #dff5f1;
     --sundai: #4338ca;
     --sundai-bg: #e8eafc;
   }
@@ -243,6 +245,7 @@
   .badge-biz { background: var(--biz-bg); color: var(--biz); }
   .card .src-line.biz { color: var(--biz); }
   .badge-santa { background: var(--santa-bg); color: var(--santa); }
+  .badge-det { background: var(--det-bg); color: var(--det); }
   .card .src-line.santa { color: var(--santa); }
   .badge-sundai { background: var(--sundai-bg); color: var(--sundai); }
   .card .src-line.sundai { color: var(--sundai); }
@@ -250,11 +253,13 @@
   .card .src-line.web { color: var(--web); }
   .card .src-line.web a { color: inherit; text-decoration: underline; }
   .card .src-line.photo { color: var(--photo); }
+  .card .src-line.det { color: var(--det); }
   .mini-note { font-size: 0.72rem; margin-left: 5px; color: var(--note); font-weight: 600; white-space: nowrap; }
   .mini-web { font-size: 0.72rem; margin-left: 5px; color: var(--web); font-weight: 600; white-space: nowrap; }
   .mini-photo { font-size: 0.72rem; margin-left: 5px; color: var(--photo); font-weight: 600; white-space: nowrap; }
   .mini-biz { font-size: 0.72rem; margin-left: 5px; color: var(--biz); font-weight: 600; white-space: nowrap; }
   .mini-santa { font-size: 0.72rem; margin-left: 5px; color: var(--santa); font-weight: 600; white-space: nowrap; }
+  .mini-det { font-size: 0.72rem; margin-left: 5px; color: var(--det); font-weight: 600; white-space: nowrap; }
   .mini-sundai { font-size: 0.72rem; margin-left: 5px; color: var(--sundai); font-weight: 600; white-space: nowrap; }
   /* ジャンル（💼 Bizmate／🌐 ネット／📱 Speak／💡 ひらめき）の切り替え */
   .genre-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
@@ -1316,6 +1321,7 @@ const PHRASES = [
   //   srcUrl: [{name, url}]（載っていたサイト）, tags: ["カジュアル", ...] が付く
   // 英語と日本語訳が載った写真（SNSのスクショなど）から取り込んだもの（/photo-phrase-add）は src: "photo",
   //   srcRef: "フォルダ名/画像名"、読めたときは srcFrom: "@投稿者" が付く
+  // DET対策サイトで☆を付けた表現（/det-up）は src: "det", srcRef: "DET/お題の名前"。en はその表現が入った本文、core が☆の表現、noteEn にも☆の形が入る
   {
     id: 1784255455493,
     ja: "できるだけ早く",
@@ -35072,9 +35078,24 @@ function photoSrcHtml(p) {
   return label ? `<div class="src-line photo">出典: ${escapeHtml(label)}</div>` : '';
 }
 
-/* 出典（📓ノート／🌐調べて／📷写真）のバッジ・出典行・タグ。どれでもないフレーズには何も出ない */
-function srcBadgeHtml(p) { return noteBadgeHtml(p) + webBadgeHtml(p) + photoBadgeHtml(p); }
-function srcLineHtml(p) { return noteSrcHtml(p) + webSrcHtml(p) + photoSrcHtml(p); }
+/* ==========================================================
+   🦉 DETから（2026-12-01）
+   ---------------------------------------------------------
+   DET対策サイトで☆を付けた熟語・英文から /det-up が取り込んだフレーズには
+   src: "det"、srcRef（"DET/Interactive Writing・お題5" など）が付く。
+   en はその表現が入った本文、core が☆の表現。
+   ========================================================== */
+function isDetPhrase(p) { return !!(p && p.src === 'det'); }
+function detBadgeHtml(p) { return isDetPhrase(p) ? `<span class="badge badge-det">🦉 DETから</span>` : ''; }
+function detSrcHtml(p) {
+  if (!isDetPhrase(p)) return '';
+  const label = String(p.srcRef || '').replace(/^DET\//, '');
+  return label ? `<div class="src-line det">DET対策サイト: ${escapeHtml(label)}</div>` : '';
+}
+
+/* 出典（📓ノート／🌐調べて／📷写真／🦉DET）のバッジ・出典行・タグ。どれでもないフレーズには何も出ない */
+function srcBadgeHtml(p) { return noteBadgeHtml(p) + webBadgeHtml(p) + photoBadgeHtml(p) + detBadgeHtml(p); }
+function srcLineHtml(p) { return noteSrcHtml(p) + webSrcHtml(p) + photoSrcHtml(p) + detSrcHtml(p); }
 /* ==========================================================
    ジャンル（2026-10-05 追加）
    ---------------------------------------------------------
@@ -35085,6 +35106,7 @@ function srcLineHtml(p) { return noteSrcHtml(p) + webSrcHtml(p) + photoSrcHtml(p
      speak 📱 Speak      … src:"photo" で出典がアプリspeak
      santa 🎅 Santa      … src:"note" で srcRef が「Santa/…」（Santa のノート写真から・2026-11-12）
      sundai 📘 駿台単語  … src:"note" で srcRef が「駿台単語/…」（駿台単語のノート写真から・2026-11-12）
+     det   🦉 DET        … src:"det"（DET対策サイトの☆から・2026-12-01）
      idea  💡 ひらめき   … src なし（📝メモタブで自分で日本語を書いて清書したもの）
    どれにも入らないもの（Bizmate 以外のノート・Speak 以外の写真）は「すべて」でだけ出る。
    ========================================================== */
@@ -35095,6 +35117,7 @@ const GENRES = [
   { k: 'speak', nm: '📱 Speak' },
   { k: 'santa', nm: '🎅 Santa' },
   { k: 'sundai', nm: '📘 駿台単語' },
+  { k: 'det',   nm: '🦉 DET' },
   { k: 'idea',  nm: '💡 ひらめき' }
 ];
 const LIST_GENRE_KEY = 'phraseNote_listGenre';
@@ -35109,6 +35132,7 @@ function genreOf(p) {
   if (isSantaNote(p)) return 'santa';
   if (isSundaiNote(p)) return 'sundai';
   if (p.src === 'web') return 'web';
+  if (isDetPhrase(p)) return 'det';
   if (p.src === 'photo' && /speak/i.test(String(p.srcFrom || '') + ' ' + String(p.srcRef || ''))) return 'speak';
   return null;
 }
@@ -35494,7 +35518,7 @@ function renderWeeks() {
           const open = weekRevealSet.has(p.id);
           return `<div class="mini-row">
             <div class="mini-head">
-              <div class="mini-ja">${escapeHtml(p.ja)}${isNotePhrase(p) ? (isBizmate(p) ? `<span class="mini-biz" title="Bizmateから">💼 Bizmate</span>` : isSantaNote(p) ? `<span class="mini-santa" title="santaから">🎅 santa</span>` : isSundaiNote(p) ? `<span class="mini-sundai" title="駿台単語から">📘 駿台単語</span>` : `<span class="mini-note" title="ノートから">📓 ノート</span>`) : ''}${isWebPhrase(p) ? `<span class="mini-web" title="調べて">🌐 調べて</span>` : ''}${isPhotoPhrase(p) ? `<span class="mini-photo" title="写真から">${isAppPhoto(p) ? '📱 ' + escapeHtml(p.srcFrom) : '📷 写真'}</span>` : ''}</div>
+              <div class="mini-ja">${escapeHtml(p.ja)}${isNotePhrase(p) ? (isBizmate(p) ? `<span class="mini-biz" title="Bizmateから">💼 Bizmate</span>` : isSantaNote(p) ? `<span class="mini-santa" title="santaから">🎅 santa</span>` : isSundaiNote(p) ? `<span class="mini-sundai" title="駿台単語から">📘 駿台単語</span>` : `<span class="mini-note" title="ノートから">📓 ノート</span>`) : ''}${isWebPhrase(p) ? `<span class="mini-web" title="調べて">🌐 調べて</span>` : ''}${isPhotoPhrase(p) ? `<span class="mini-photo" title="写真から">${isAppPhoto(p) ? '📱 ' + escapeHtml(p.srcFrom) : '📷 写真'}</span>` : ''}${isDetPhrase(p) ? `<span class="mini-det" title="DETから">🦉 DET</span>` : ''}</div>
               ${favBtnHtml(p.id, 'small')}
             </div>
             ${open ? `
