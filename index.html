@@ -35232,7 +35232,7 @@ function revealPhrase(id) {
 const DEL_KEY = 'phraseNote_deleted';
 const ALL_PHRASES = PHRASES.slice();
 function getDels() { try { const o = JSON.parse(localStorage.getItem(DEL_KEY) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; } }
-function setDels(o) { try { localStorage.setItem(DEL_KEY, JSON.stringify(o)); } catch (e) {} }
+function setDels(o) { try { localStorage.setItem(DEL_KEY, JSON.stringify(o)); } catch (e) {} if (window.PhraseSync) window.PhraseSync.schedule(); }
 function isDel(id, d) { const x = (d || getDels())[String(id)]; return !!(x && x.on); }
 function applyDels() {
   const d = getDels();
@@ -36749,6 +36749,7 @@ function recordStat(id, ok, pct, opt) {
     if (!cur.box) cur.w = 1;   // 箱の無いまま答えた＝登録待ちかもしれない印（移行の取り込みで箱を推定しない）
     s[id] = cur;
     localStorage.setItem(STATS_KEY, JSON.stringify(s));
+    if (window.PhraseSync) window.PhraseSync.schedule();
   }
   if (opt && opt.manual) return { before, eid: null, rv: null };   // 再挑戦は今日の30問にも数えない
   const r = rvAnswer(id, pct, opt);
@@ -36763,6 +36764,7 @@ function statFix(id, wasOk, nowOk) {
   cur.ng = Math.max(0, (cur.ng | 0) + (nowOk ? -1 : 1));
   cur.lastOk = nowOk;
   localStorage.setItem(STATS_KEY, JSON.stringify(s));
+  if (window.PhraseSync) window.PhraseSync.schedule();
 }
 
 /* 採点前の状態に巻き戻す（⭕❌を付け替えるときに一度これで戻してから採点し直す） */
@@ -36774,6 +36776,7 @@ function restoreStat(id, before) {
     s[id] = before;
   }
   localStorage.setItem(STATS_KEY, JSON.stringify(s));
+  if (window.PhraseSync) window.PhraseSync.schedule();
 }
 
 /* ==========================================================
@@ -38987,7 +38990,7 @@ function srsChip(p) {
   const st = getStats()[p.id];
   const box = boxOf(st);
   const n = solvedCount(p.id);
-  if (!box && !n) return '　<span class="srs-chip">🆕 はじめて</span>';
+  if (!box && !n) return (window.MatomeDone && window.MatomeDone.has(p.id)) ? '　<span class="srs-chip">📚 まとめ学習で解いた</span>' : '　<span class="srs-chip">🆕 はじめて</span>';
   return `　<span class="srs-chip">📦 ${box}/${BOX_DAYS.length}</span> <span class="cnt-chip">🔢 ${n}回目→${n + 1}回目（⭕${(st && st.ok) | 0}）</span>`;
 }
 
@@ -39007,6 +39010,7 @@ function solvedBreakdown(list) {
   const s = getStats(), b = { n0: 0, n1: 0, n2: 0, n5: 0 };
   list.forEach(p => {
     const n = solvedCount(p.id, s);
+    if (!n && (window.MatomeDone && window.MatomeDone.has(p.id))) { b.md = (b.md || 0) + 1; return; }
     if (!n) b.n0++; else if (n === 1) b.n1++; else if (n < 5) b.n2++; else b.n5++;
   });
   return b;
@@ -39194,13 +39198,13 @@ function poolFor(weekKey, scope, genre) {
   if (scope === 'new') {
     /* 未解答からランダムに、選んだ問題数だけ（0＝ぜんぶ） */
     const s = getStats();
-    pool = pool.filter(p => !solvedCount(p.id, s)).sort(() => Math.random() - 0.5);
+    pool = pool.filter(p => !solvedCount(p.id, s) && !(window.MatomeDone && window.MatomeDone.has(p.id))).sort(() => Math.random() - 0.5);
     return newCount() ? pool.slice(0, newCount()) : pool;
   }
   if (scope === 'few') {
     /* 解いた回数が少ない順に、選んだ問題数だけ（同じ回数どうしはランダム） */
     const s = getStats();
-    return pool.map(p => ({ p, n: solvedCount(p.id, s), r: Math.random() }))
+    return pool.map(p => ({ p, n: solvedCount(p.id, s) || ((window.MatomeDone && window.MatomeDone.has(p.id)) ? 1 : 0), r: Math.random() }))
       .sort((a, b) => a.n - b.n || a.r - b.r).slice(0, newCount() || pool.length).map(x => x.p)
       .sort(() => Math.random() - 0.5);
   }
@@ -39272,7 +39276,7 @@ function updateSetupInfo() {
   const bk = solvedBreakdown(poolFor(key, 'all'));
   document.getElementById('testSolvedBreak').innerHTML = `<span>この範囲：</span>`
     + `<span>🆕 未解答 <b>${bk.n0}</b></span><span>1回 <b>${bk.n1}</b></span>`
-    + `<span>2〜4回 <b>${bk.n2}</b></span><span>5回以上 <b>${bk.n5}</b></span>`;
+    + `<span>2〜4回 <b>${bk.n2}</b></span><span>5回以上 <b>${bk.n5}</b></span>` + (bk.md ? `<span>📚 まとめ学習で <b>${bk.md}</b></span>` : '');
   document.getElementById('autoSpeakChk').checked = autoSpeakOn();
   renderNewCount();
 }
@@ -40435,6 +40439,154 @@ if (typeof window !== 'undefined' && window.PendingInbox) window.PendingInbox.pu
   }
 })(typeof window !== 'undefined' ? window : globalThis);
 /* SNSGATE:JS:END */
+
+/* MATOME:JS:BEGIN */
+/* まとめ学習アプリで解いた問題の印（5サイト共通）。正本は .claude/skills_assets/matome/matome_done.js → inject.py で配る。
+   まとめ学習アプリ（docs_site/matome）で答え合わせした問題は、各サイトの「未解答だけ」から外す。
+   それ以外（復習箱 rv.js・今日の30問・SNSゲートの問数・学習の履歴・やる気・解いた回数）には一切触らない。
+   読むのは Firestore reviewLists/<合言葉>__matome_done の json（{v:[id…], g:[…], n:[…], d:[…], p:[…]}）。
+   合言葉が無い端末では何もしない（空のまま）。読めたら端末に控え（localStorage matome_done_cache_<サイト>）、次に開いたときはまずそれを使う。
+   印が届いて変わったら onChange の関数を呼ぶ（各サイトは数の表示を描き直す）。 */
+(function (G) {
+  if (G.MatomeDone) return;
+  var SITE = 'p';   /* inject.py がサイトの文字（v/g/n/d/p）に置き換える */
+  var KEY = 'matome_done_cache_' + SITE, URL =   /* 5サイトは同じ origin（github.io）で localStorage を共有するので、控えはサイトごと */ 'https://firestore.googleapis.com/v1/projects/ai-english-review/databases/(default)/documents/reviewLists/';
+  var API = 'AIzaSyASWojYpZ3KJBYG9V30Y4BmplUFORYOelw';
+  var set = {}, at = 0, busy = false;
+  function sid() { var v = null; try { v = localStorage.getItem('aien_sync_id'); } catch (e) {} return (v && v !== '__none__') ? v : null; }
+  function load() {
+    set = {}; at = 0;
+    try {
+      var c = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (c && c.sid && c.sid === sid() && c.site === SITE && Array.isArray(c.ids)) { c.ids.forEach(function (i) { set[String(i)] = 1; }); at = c.at || 0; }
+    } catch (e) {}
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify({ sid: sid(), site: SITE, at: at, ids: Object.keys(set) })); } catch (e) {} }
+  function has(id) { return !!set[String(id)]; }
+  function refresh() {
+    var id = sid();
+    if (!id || typeof fetch !== 'function' || busy) return Promise.resolve(false);
+    busy = true;
+    return fetch(URL + encodeURIComponent(id + '__matome_done') + '?key=' + API, { cache: 'no-store' })
+      .then(function (r) { if (r.status === 404) return null; if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) {
+        var json = d && d.fields && d.fields.json && d.fields.json.stringValue, o = json ? JSON.parse(json) : {};
+        var ids = (o && o[SITE]) || [], before = JSON.stringify(Object.keys(set).sort());
+        set = {}; ids.forEach(function (i) { set[String(i)] = 1; }); at = Date.now(); save();
+        busy = false;
+        var changed = before !== JSON.stringify(Object.keys(set).sort());
+        if (changed) subs.forEach(function (f) { try { f(); } catch (e) {} });
+        return changed;
+      }).catch(function () { busy = false; return false; });
+  }
+  var subs = [];
+  load();
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    refresh();
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && Date.now() - at > 60000) refresh(); });
+  }
+  G.MatomeDone = { has: has, refresh: refresh, count: function () { return Object.keys(set).length; }, onChange: function (f) { subs.push(f); }, reload: load, site: SITE };
+})(typeof window !== 'undefined' ? window : this);
+(function () { var f = function () { try { (updateSetupInfo)(); } catch (e) {} }; window.MatomeDone.onChange(f); if (window.MatomeDone.count()) setTimeout(f, 0); })();
+/* MATOME:JS:END */
+
+/* PNSYNC:JS:BEGIN */
+/* 表現メモ：解いた記録（ok/ng/lastOk/lastAt）と削除の合言葉同期（2026-12-09・まとめ学習アプリのために追加）。
+   正本は .claude/skills_assets/matome/phrase_sync.js → inject.py で表現メモに配る。
+   文書は reviewLists/<合言葉>__phrase_note {json:{stats:{id:{ok,ng,lastOk,lastAt,u}}, dels:{id:{t,on}}}, at}。
+   箱・期限（box/due/w）は rv_phrase のままで、ここでは同期しない。
+   ほかの端末から届いた記録は、箱の無い印（w:1）を付けて入れるので、rv.js の取り込み（legacy）で復習箱に入ることはない。
+   合流の決まり: id ごとに「あとに変えた端末」の記録をそのまま採る（u＝その端末でその id の記録を最後に変えた時刻）。
+   採点の直し（statFix・fixGradePct）で数が減っても、あとに直した方が勝つので二重に数えない。
+   同じ表現を2台で別々に答えた分は片方が落ちることがある（回数が1つ少なくなるだけ）。 */
+(function (G) {
+  if (G.PhraseSync) return;
+  var PS = { state: 'off', timer: null, at: 0, busy: false, again: false, lastOk: 0 };
+  var STAMP_KEY = 'phraseNote_psStamp', SNAP_KEY = 'phraseNote_psSnap';   /* 端末内: id→最後に変えた時刻／id→前回見た中身 */
+  function sid() { var v = null; try { v = localStorage.getItem('aien_sync_id'); } catch (e) {} return (v && v !== '__none__') ? v : null; }
+  function getJ(k) { try { return JSON.parse(localStorage.getItem(k) || 'null') || null; } catch (e) { return null; } }
+  function setJ(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function sig(x) { return (x.ok | 0) + '|' + (x.ng | 0) + '|' + (x.lastOk ? 1 : 0) + '|' + (x.lastAt || ''); }
+  function atMs(x) { var t = x && x.lastAt; if (!t) return 0; var n = typeof t === 'number' ? t : +new Date(t); return n > 0 ? n : 0; }
+  /* この端末で変わった記録に時刻の印を付ける（合流・送信の前に必ず）。初回は「最後に答えた時刻」を印にする（古い記録が新しい顔をしないように） */
+  function stampLocal(now) {
+    var s = getStats(), st = getJ(STAMP_KEY) || {}, sn = getJ(SNAP_KEY), first = !sn, ch = false; sn = sn || {}; now = now || Date.now();
+    Object.keys(s).forEach(function (id) { var x = s[id]; if (!x) return; var g = sig(x); if (sn[id] !== g) { sn[id] = g; st[id] = first ? atMs(x) : now; ch = true; } });
+    if (ch || first) { setJ(STAMP_KEY, st); setJ(SNAP_KEY, sn); }
+    return { st: st, sn: sn };
+  }
+  function pick(s, st) { var o = {}; Object.keys(s || {}).forEach(function (id) { var x = s[id]; if (!x || !((x.ok | 0) + (x.ng | 0))) return; o[id] = { ok: x.ok | 0, ng: x.ng | 0, lastOk: !!x.lastOk, lastAt: x.lastAt || null, u: (st && st[id]) || 0 }; }); return o; }
+  function local() { var m = stampLocal(); return { stats: pick(getStats(), m.st), dels: getDels() }; }
+  function mergeIn(remote) {
+    if (!remote || typeof remote !== 'object') return false;
+    var m = stampLocal(), st = m.st, sn = m.sn, s = getStats(), ch = false, rs = remote.stats || {};
+    Object.keys(rs).forEach(function (id) {
+      var r = rs[id], cur = s[id]; if (!r) return;
+      var ru = +r.u || atMs(r) || 0, lu = st[id] || 0;
+      if (!cur) { s[id] = { ok: r.ok | 0, ng: r.ng | 0, lastOk: !!r.lastOk, lastAt: r.lastAt || null, w: 1 }; st[id] = ru; sn[id] = sig(s[id]); ch = true; return; }
+      if (ru > lu) {   /* 向こうがあとに変えた＝向こうの記録をそのまま（箱 box/due/w は手元のまま） */
+        var before = sig(cur);
+        cur.ok = r.ok | 0; cur.ng = r.ng | 0; cur.lastOk = !!r.lastOk; if (r.lastAt) cur.lastAt = r.lastAt;
+        st[id] = ru; sn[id] = sig(cur); if (sig(cur) !== before) ch = true;
+      }
+    });
+    setJ(STAMP_KEY, st); setJ(SNAP_KEY, sn);
+    if (ch) { try { localStorage.setItem(STATS_KEY, JSON.stringify(s)); } catch (e) {} }
+    var d = getDels(), dch = false, rd = remote.dels || {};
+    Object.keys(rd).forEach(function (id) { var x = rd[id], y = d[id]; if (x && (!y || (x.t || 0) > (y.t || 0))) { d[id] = { t: x.t || 0, on: !!x.on }; dch = true; } });
+    if (dch) { try { localStorage.setItem(DEL_KEY, JSON.stringify(d)); } catch (e) {} applyDels(); }
+    return ch || dch;
+  }
+  function ref() { var id = sid(); if (!id) return Promise.reject(new Error('nosid')); return rvDb().then(function (db) { return db.collection('reviewLists').doc(id + '__phrase_note'); }); }
+  function redraw() { try { if (typeof testState !== 'undefined' && testState) return; if (typeof render === 'function') render(); } catch (e) {} }
+  function pull() {
+    if (!sid()) { PS.state = 'off'; return Promise.resolve(false); }
+    PS.state = 'busy';
+    return rvTimeout(ref().then(function (r) { return r.get(); }), 8000).then(function (snap) {
+      var ch = false;
+      if (snap && snap.exists) { var d = snap.data(); if (d && typeof d.json === 'string') ch = mergeIn(JSON.parse(d.json)); }
+      PS.state = 'ok'; PS.lastOk = Date.now();
+      schedule(300);
+      if (ch) redraw();
+      return ch;
+    }).catch(function (e) { try { console.warn('phrase sync pull', e); } catch (x) {} PS.state = 'error'; return false; });
+  }
+  function schedule(ms) {
+    if (!sid() || typeof setTimeout === 'undefined') return;
+    var d = ms == null ? 30000 : ms, at = Date.now() + d;
+    if (PS.timer) { if (PS.at <= at) return; clearTimeout(PS.timer); }
+    PS.at = at; PS.timer = setTimeout(push, d);
+  }
+  function flush() { if (PS.timer) { clearTimeout(PS.timer); push(); } }
+  function push() {
+    PS.timer = null;
+    if (!sid()) return;
+    if (PS.busy) { PS.again = true; return; }
+    PS.busy = true;
+    var ch = false;
+    ref().then(function (r) {
+      return r.firestore.runTransaction(function (tx) {
+        return tx.get(r).then(function (snap) {
+          var d = snap && snap.exists ? snap.data() : null;
+          if (d && typeof d.json === 'string') ch = mergeIn(JSON.parse(d.json));   /* 合流で例外が出たら送らない（手元の状態で上書きしない） */
+          tx.set(r, { json: JSON.stringify(local()), at: Date.now() });
+        });
+      });
+    }).then(function () {
+      PS.busy = false; PS.state = 'ok'; PS.lastOk = Date.now();
+      if (ch) redraw();
+      if (PS.again) { PS.again = false; schedule(300); }
+    }).catch(function (e) { try { console.warn('phrase sync push', e); } catch (x) {} PS.busy = false; PS.state = 'error'; schedule(15000); });
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flush(); else if (sid() && Date.now() - PS.lastOk > 20000) pull(); });
+    window.addEventListener('pagehide', flush);
+    /* rv.js（復習のきまり）の合流が先に始まるよう、少し待ってから */
+    setTimeout(function () { pull(); }, 2500);
+  }
+  G.PhraseSync = { pull: pull, push: push, schedule: schedule, flush: flush, mergeIn: mergeIn, local: local, stamp: stampLocal, state: function () { return PS.state; } };
+})(typeof window !== 'undefined' ? window : this);
+/* PNSYNC:JS:END */
 </script>
 
 </body>
