@@ -1079,7 +1079,7 @@
       <li>すでに追加した表現をもう一度保存しようとすると、<b>「この表現はすでにメモに追加されています（追加日）」</b>と表示される（前の英訳もその場で確認できる。あえて重複させたいときは「＋ それでも保存する」）</li>
       <li><b>📚 保存済みフレーズ</b>は<b>週ごとのトグル</b>でまとまる（初期表示は今週だけ開く）。<b>🕘 新しい順</b>にも切り替えられる。上のボタンで<b>💼 Bizmate／🌐 ネット／📱 Speak／🎅 Santa／📘 駿台単語／💡 ひらめき</b>の出典ごとに絞り込める</li>
       <li>カードの「くわしく」を開くと、言い換え・場面・注意点・応用例・<b>🗣 言う／⌨️ 書く の記録</b>が見られる。内容を直してほしいときは <b>✏️ 修正メモ</b> を残すと、次の清書で確認される（この端末に残り、更新で消えない）</li>
-      <li>フレーズの <b>☆</b> をタップすると<b>⭐ お気に入り</b>タブに集まる（この端末のみ保存）。お気に入りに入れただけでは復習の対象は増えない</li>
+      <li>フレーズの <b>☆</b> をタップすると<b>⭐ お気に入り</b>タブに集まる（合言葉を入れていれば、他の端末・まとめ学習アプリの ☆ ともそろう）。お気に入りに入れただけでは復習の対象は増えない</li>
       <li><b>📅 週まとめ</b>タブ … 週ごとの表現を日付順に。<b>🎧 通し再生</b>で「日本語 →（考える間）→ 英語」の順に自動再生できる。考える間は最大15秒、英訳は英語の音声まで隠しておける</li>
       <li><b>✍️ テスト</b>タブ … いちばん上の<b>🗣 今日の発話練習</b>を押すと、今日の復習（期限が来た表現）が今日の残り枠までまとめて出る。日本語を見て声に出す → 答えを見る →（言い直しは任意）→ ①自力で言えた／②助けがあれば言えた／③まだ言えなかった を自分で付ける。範囲や選び方を変えたいときは「⚙️ 範囲を選んで練習する」から</li>
       <li>1日に答えるのは<b>このアプリ全体で30問まで</b>。どの入口から解いても同じ枠で数える。30問やらなくても大丈夫</li>
@@ -35286,7 +35286,7 @@ let favIds = (() => {
 })();
 let favSort = 'fav';   // 'fav' = ⭐登録順（新しい順） / 'date' = フレーズの追加日順
 
-function saveFavs() { localStorage.setItem(FAV_KEY, JSON.stringify(favIds)); }
+function saveFavs() { localStorage.setItem(FAV_KEY, JSON.stringify(favIds)); if (window.PhraseSync) { window.PhraseSync.stampFavs(); window.PhraseSync.schedule(); } }
 function isFav(id) { return favIds.indexOf(Number(id)) !== -1; }
 
 /* 実在するPHRASESだけを⭐登録順（新しい順）で返す */
@@ -40493,7 +40493,9 @@ if (typeof window !== 'undefined' && window.PendingInbox) window.PendingInbox.pu
 /* PNSYNC:JS:BEGIN */
 /* 表現メモ：解いた記録（ok/ng/lastOk/lastAt）と削除の合言葉同期（2026-12-09・まとめ学習アプリのために追加）。
    正本は .claude/skills_assets/matome/phrase_sync.js → inject.py で表現メモに配る。
-   文書は reviewLists/<合言葉>__phrase_note {json:{stats:{id:{ok,ng,lastOk,lastAt,u}}, dels:{id:{t,on}}}, at}。
+   文書は reviewLists/<合言葉>__phrase_note {json:{stats:{id:{ok,ng,lastOk,lastAt,u}}, dels:{id:{t,on}}, favs:{id:{t,on}}}, at}。
+   favs（お気に入り）は 2026-12-09 に追加: 端末の favIds（phraseNote_favorites・配列）に時刻を添えた写し phraseNote_psFav {id:{t,on}} を持ち、
+   id ごとに t が新しい方を採る（外したのも伝わる）。まとめ学習アプリの ☆ も同じ favs に書く。初回の印は t=1（あとで押した操作が必ず勝つ＝初回は2台の和集合）
    箱・期限（box/due/w）は rv_phrase のままで、ここでは同期しない。
    ほかの端末から届いた記録は、箱の無い印（w:1）を付けて入れるので、rv.js の取り込み（legacy）で復習箱に入ることはない。
    合流の決まり: id ごとに「あとに変えた端末」の記録をそのまま採る（u＝その端末でその id の記録を最後に変えた時刻）。
@@ -40502,7 +40504,7 @@ if (typeof window !== 'undefined' && window.PendingInbox) window.PendingInbox.pu
 (function (G) {
   if (G.PhraseSync) return;
   var PS = { state: 'off', timer: null, at: 0, busy: false, again: false, lastOk: 0 };
-  var STAMP_KEY = 'phraseNote_psStamp', SNAP_KEY = 'phraseNote_psSnap';   /* 端末内: id→最後に変えた時刻／id→前回見た中身 */
+  var STAMP_KEY = 'phraseNote_psStamp', SNAP_KEY = 'phraseNote_psSnap', FAV_ST_KEY = 'phraseNote_psFav';   /* 端末内: id→最後に変えた時刻／id→前回見た中身／お気に入りの時刻つき写し */
   function sid() { var v = null; try { v = localStorage.getItem('aien_sync_id'); } catch (e) {} return (v && v !== '__none__') ? v : null; }
   function getJ(k) { try { return JSON.parse(localStorage.getItem(k) || 'null') || null; } catch (e) { return null; } }
   function setJ(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -40516,7 +40518,42 @@ if (typeof window !== 'undefined' && window.PendingInbox) window.PendingInbox.pu
     return { st: st, sn: sn };
   }
   function pick(s, st) { var o = {}; Object.keys(s || {}).forEach(function (id) { var x = s[id]; if (!x || !((x.ok | 0) + (x.ng | 0))) return; o[id] = { ok: x.ok | 0, ng: x.ng | 0, lastOk: !!x.lastOk, lastAt: x.lastAt || null, u: (st && st[id]) || 0 }; }); return o; }
-  function local() { var m = stampLocal(); return { stats: pick(getStats(), m.st), dels: getDels() }; }
+  /* ---- お気に入り ---- */
+  function favList() { var v = getJ('phraseNote_favorites'); return Array.isArray(v) ? v.map(Number).filter(function (n) { return !isNaN(n); }) : []; }
+  function saveFavList(list) {
+    try { localStorage.setItem('phraseNote_favorites', JSON.stringify(list)); } catch (e) {}
+    try { if (typeof favIds !== 'undefined') favIds = list.slice(); } catch (e) {}
+  }
+  /* いまの favIds と写しを比べ、変わった id に時刻を付ける（初回は t=1） */
+  function stampFavs(now) {
+    var st = getJ(FAV_ST_KEY), first = !st, list = favList(), on = {}, ch = false; st = st || {}; now = now || Date.now();
+    list.forEach(function (id) { on[id] = 1; if (!st[id] || !st[id].on) { st[id] = { t: first ? 1 : now, on: 1 }; ch = true; } });
+    Object.keys(st).forEach(function (id) { if (st[id] && st[id].on && !on[id]) { st[id] = { t: first ? 1 : now, on: 0 }; ch = true; } });
+    var cut = now - 120 * 864e5;   /* 古い「外した」印は片付ける */
+    Object.keys(st).forEach(function (id) { if (st[id] && !st[id].on && (st[id].t || 0) < cut && st[id].t !== 1) { delete st[id]; ch = true; } });
+    if (ch || first) setJ(FAV_ST_KEY, st);
+    return st;
+  }
+  function mergeFavs(remote) {
+    if (!remote || typeof remote !== 'object') return false;
+    var st = stampFavs(), list = favList(), ch = false, touched = [];
+    Object.keys(remote).forEach(function (id) {
+      var r = remote[id], l = st[id]; if (!r) return;
+      var rt = +r.t || 0, lt = l ? (+l.t || 0) : -1;
+      if (rt <= lt) return;
+      st[id] = { t: rt, on: r.on ? 1 : 0 };
+      var n = Number(id), has = list.indexOf(n) >= 0;
+      if (r.on && !has) { list.unshift(n); ch = true; touched.push(n); }
+      else if (!r.on && has) { list = list.filter(function (x) { return x !== n; }); ch = true; touched.push(n); }
+    });
+    setJ(FAV_ST_KEY, st);
+    if (ch) {
+      saveFavList(list);
+      try { touched.forEach(function (n) { if (typeof syncFavButtons === 'function') syncFavButtons(n); }); if (typeof updateFavCounts === 'function') updateFavCounts(); } catch (e) {}
+    }
+    return ch;
+  }
+  function local() { var m = stampLocal(); return { stats: pick(getStats(), m.st), dels: getDels(), favs: stampFavs() }; }
   function mergeIn(remote) {
     if (!remote || typeof remote !== 'object') return false;
     var m = stampLocal(), st = m.st, sn = m.sn, s = getStats(), ch = false, rs = remote.stats || {};
@@ -40535,7 +40572,8 @@ if (typeof window !== 'undefined' && window.PendingInbox) window.PendingInbox.pu
     var d = getDels(), dch = false, rd = remote.dels || {};
     Object.keys(rd).forEach(function (id) { var x = rd[id], y = d[id]; if (x && (!y || (x.t || 0) > (y.t || 0))) { d[id] = { t: x.t || 0, on: !!x.on }; dch = true; } });
     if (dch) { try { localStorage.setItem(DEL_KEY, JSON.stringify(d)); } catch (e) {} applyDels(); }
-    return ch || dch;
+    var fch = mergeFavs(remote.favs);
+    return ch || dch || fch;
   }
   function ref() { var id = sid(); if (!id) return Promise.reject(new Error('nosid')); return rvDb().then(function (db) { return db.collection('reviewLists').doc(id + '__phrase_note'); }); }
   function redraw() { try { if (typeof testState !== 'undefined' && testState) return; if (typeof render === 'function') render(); } catch (e) {} }
@@ -40584,7 +40622,7 @@ if (typeof window !== 'undefined' && window.PendingInbox) window.PendingInbox.pu
     /* rv.js（復習のきまり）の合流が先に始まるよう、少し待ってから */
     setTimeout(function () { pull(); }, 2500);
   }
-  G.PhraseSync = { pull: pull, push: push, schedule: schedule, flush: flush, mergeIn: mergeIn, local: local, stamp: stampLocal, state: function () { return PS.state; } };
+  G.PhraseSync = { pull: pull, push: push, schedule: schedule, flush: flush, mergeIn: mergeIn, local: local, stamp: stampLocal, stampFavs: stampFavs, state: function () { return PS.state; } };
 })(typeof window !== 'undefined' ? window : this);
 /* PNSYNC:JS:END */
 </script>
