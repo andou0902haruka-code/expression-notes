@@ -37,6 +37,8 @@
     --santa-bg: #fde8e8;
     --det: #0f766e;
     --det-bg: #dff5f1;
+    --movie: #b45309;
+    --movie-bg: #fef3c7;
     --sundai: #4338ca;
     --sundai-bg: #e8eafc;
   }
@@ -246,6 +248,7 @@
   .card .src-line.biz { color: var(--biz); }
   .badge-santa { background: var(--santa-bg); color: var(--santa); }
   .badge-det { background: var(--det-bg); color: var(--det); }
+  .badge-movie { background: var(--movie-bg); color: var(--movie); }
   .card .src-line.santa { color: var(--santa); }
   .badge-sundai { background: var(--sundai-bg); color: var(--sundai); }
   .card .src-line.sundai { color: var(--sundai); }
@@ -254,11 +257,13 @@
   .card .src-line.web a { color: inherit; text-decoration: underline; }
   .card .src-line.photo { color: var(--photo); }
   .card .src-line.det { color: var(--det); }
+  .card .src-line.movie { color: var(--movie); }
   .mini-note { font-size: 0.72rem; margin-left: 5px; color: var(--note); font-weight: 600; white-space: nowrap; }
   .mini-web { font-size: 0.72rem; margin-left: 5px; color: var(--web); font-weight: 600; white-space: nowrap; }
   .mini-photo { font-size: 0.72rem; margin-left: 5px; color: var(--photo); font-weight: 600; white-space: nowrap; }
   .mini-biz { font-size: 0.72rem; margin-left: 5px; color: var(--biz); font-weight: 600; white-space: nowrap; }
   .mini-santa { font-size: 0.72rem; margin-left: 5px; color: var(--santa); font-weight: 600; white-space: nowrap; }
+  .mini-movie { font-size: 0.72rem; margin-left: 5px; color: var(--movie); font-weight: 600; white-space: nowrap; }
   .mini-det { font-size: 0.72rem; margin-left: 5px; color: var(--det); font-weight: 600; white-space: nowrap; }
   .mini-sundai { font-size: 0.72rem; margin-left: 5px; color: var(--sundai); font-weight: 600; white-space: nowrap; }
   /* ジャンル（💼 Bizmate／🌐 ネット／📱 Speak／💡 ひらめき）の切り替え */
@@ -37266,14 +37271,17 @@ function isPhotoPhrase(p) { return !!(p && p.src === 'photo'); }
 function photoPhrases() { return PHRASES.filter(isPhotoPhrase); }
 /* アプリ名が出典（srcFrom が「アプリ〜」）のものは「📱 アプリ〜から」と出す（例: speak_exploit の写真＝アプリspeak） */
 function isAppPhoto(p) { return isPhotoPhrase(p) && /^アプリ/.test(String(p.srcFrom || '')); }
-function photoBadgeHtml(p) { return isPhotoPhrase(p) ? `<span class="badge badge-photo">${isAppPhoto(p) ? '📱 ' + escapeHtml(p.srcFrom) + 'から' : '📷 写真から'}</span>` : ''; }
+/* 映画を見ながら選んだセリフの表現（srcFrom が「映画『作品名』」・srcRef が "作品名 (年)/元のセリフ"）は 🎬 映画から（2026-12-28） */
+function isMoviePhrase(p) { return isPhotoPhrase(p) && /^映画/.test(String(p.srcFrom || '').trim()); }
+function photoBadgeHtml(p) { return isMoviePhrase(p) ? `<span class="badge badge-movie">🎬 映画から</span>` : isPhotoPhrase(p) ? `<span class="badge badge-photo">${isAppPhoto(p) ? '📱 ' + escapeHtml(p.srcFrom) + 'から' : '📷 写真から'}</span>` : ''; }
 function photoSrcLabel(p) {
+  if (isMoviePhrase(p)) return [p.srcFrom, String(p.srcRef || '').replace(/^[^\/]*(\/|$)/, '')].map(s => String(s || '').trim()).filter(Boolean).join(' ・ ');
   return [p.srcFrom, ...String(p.srcRef || '').split('/')].map(s => String(s || '').trim()).filter(Boolean).join(' ・ ');
 }
 function photoSrcHtml(p) {
   if (!isPhotoPhrase(p)) return '';
   const label = photoSrcLabel(p);
-  return label ? `<div class="src-line photo">出典: ${escapeHtml(label)}</div>` : '';
+  return label ? `<div class="src-line ${isMoviePhrase(p) ? 'movie' : 'photo'}">出典: ${escapeHtml(label)}</div>` : '';
 }
 
 /* ==========================================================
@@ -37305,8 +37313,9 @@ function srcLineHtml(p) { return noteSrcHtml(p) + webSrcHtml(p) + photoSrcHtml(p
      santa 🎅 Santa      … src:"note" で srcRef が「Santa/…」（Santa のノート写真から・2026-11-12）
      sundai 📘 駿台単語  … src:"note" で srcRef が「駿台単語/…」（駿台単語のノート写真から・2026-11-12）
      det   🦉 DET        … src:"det"（DET対策サイトの☆から・2026-12-01）
+     movie 🎬 映画       … src:"photo" で srcFrom が「映画『作品名』」（映画を見ながら選んだ表現・2026-12-28）
      idea  💡 ひらめき   … src なし（📝メモタブで自分で日本語を書いて清書したもの）
-   どれにも入らないもの（Bizmate 以外のノート・Speak 以外の写真）は「すべて」でだけ出る。
+   どれにも入らないもの（Bizmate 以外のノート・Speak・映画以外の写真）は「すべて」でだけ出る。
    ========================================================== */
 const GENRES = [
   { k: 'all',   nm: 'すべて' },
@@ -37316,6 +37325,7 @@ const GENRES = [
   { k: 'santa', nm: '🎅 Santa' },
   { k: 'sundai', nm: '📘 駿台単語' },
   { k: 'det',   nm: '🦉 DET' },
+  { k: 'movie', nm: '🎬 映画' },
   { k: 'idea',  nm: '💡 ひらめき' }
 ];
 const LIST_GENRE_KEY = 'phraseNote_listGenre';
@@ -37331,6 +37341,7 @@ function genreOf(p) {
   if (isSundaiNote(p)) return 'sundai';
   if (p.src === 'web') return 'web';
   if (isDetPhrase(p)) return 'det';
+  if (isMoviePhrase(p)) return 'movie';   // speak より先（元のセリフに speak が入っていることがある）
   if (p.src === 'photo' && /speak/i.test(String(p.srcFrom || '') + ' ' + String(p.srcRef || ''))) return 'speak';
   return null;
 }
@@ -37716,7 +37727,7 @@ function renderWeeks() {
           const open = weekRevealSet.has(p.id);
           return `<div class="mini-row">
             <div class="mini-head">
-              <div class="mini-ja">${escapeHtml(p.ja)}${isNotePhrase(p) ? (isBizmate(p) ? `<span class="mini-biz" title="Bizmateから">💼 Bizmate</span>` : isSantaNote(p) ? `<span class="mini-santa" title="santaから">🎅 santa</span>` : isSundaiNote(p) ? `<span class="mini-sundai" title="駿台単語から">📘 駿台単語</span>` : `<span class="mini-note" title="ノートから">📓 ノート</span>`) : ''}${isWebPhrase(p) ? `<span class="mini-web" title="調べて">🌐 調べて</span>` : ''}${isPhotoPhrase(p) ? `<span class="mini-photo" title="写真から">${isAppPhoto(p) ? '📱 ' + escapeHtml(p.srcFrom) : '📷 写真'}</span>` : ''}${isDetPhrase(p) ? `<span class="mini-det" title="DETから">🦉 DET</span>` : ''}</div>
+              <div class="mini-ja">${escapeHtml(p.ja)}${isNotePhrase(p) ? (isBizmate(p) ? `<span class="mini-biz" title="Bizmateから">💼 Bizmate</span>` : isSantaNote(p) ? `<span class="mini-santa" title="santaから">🎅 santa</span>` : isSundaiNote(p) ? `<span class="mini-sundai" title="駿台単語から">📘 駿台単語</span>` : `<span class="mini-note" title="ノートから">📓 ノート</span>`) : ''}${isWebPhrase(p) ? `<span class="mini-web" title="調べて">🌐 調べて</span>` : ''}${isMoviePhrase(p) ? `<span class="mini-movie" title="映画から">🎬 映画</span>` : isPhotoPhrase(p) ? `<span class="mini-photo" title="写真から">${isAppPhoto(p) ? '📱 ' + escapeHtml(p.srcFrom) : '📷 写真'}</span>` : ''}${isDetPhrase(p) ? `<span class="mini-det" title="DETから">🦉 DET</span>` : ''}</div>
               ${favBtnHtml(p.id, 'small')}
             </div>
             ${open ? `
